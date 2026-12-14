@@ -370,7 +370,7 @@ export class BranchCleanupService implements Disposable {
 					scanned.worktree.path,
 					decision.forceWorktree ? { force: true } : undefined,
 				);
-				worktreeRemoved = true;
+				worktreeRemoved = !scanned.worktree.prunable;
 			} catch (ex) {
 				update(toFailureChanges(getBranchCleanupWorktreeDeleteFailure(ex), ex));
 				return;

@@ -61,6 +61,7 @@ export function isBranchCleanupItemRiskier(previous: BranchCleanupScanItem, next
 
 	if (next.worktree != null) {
 		if (previous.worktree == null || next.worktree.path !== previous.worktree.path) return true;
+		if (previous.worktree.prunable && !next.worktree.prunable) return true;
 		if (next.worktree.agentActive && !previous.worktree.agentActive) return true;
 		if (
 			getWorkingChangesRisk(next.worktree.hasWorkingChanges) >
@@ -208,7 +209,12 @@ export function hasBranchCleanupUnmergedCommits(item: BranchCleanupScanItem): bo
 }
 
 export function hasBranchCleanupWorktreeFolder(item: BranchCleanupScanItem): boolean {
-	return item.type === 'branch' && item.worktree != null && !item.reasons.includes('worktreeLocked');
+	return (
+		item.type === 'branch' &&
+		item.worktree != null &&
+		!item.worktree.prunable &&
+		!item.reasons.includes('worktreeLocked')
+	);
 }
 
 export function buildBranchCleanupPlan(

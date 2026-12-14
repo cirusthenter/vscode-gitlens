@@ -175,6 +175,15 @@ suite('isBranchCleanupItemRiskier', () => {
 		assert.strictEqual(isBranchCleanupItemRiskier(clean, unknown), true);
 	});
 
+	test('is true when a missing worktree folder reappears, but not when it disappears', () => {
+		const missing = branch('wt3', { worktree: { ...cleanTree, prunable: true } });
+		const present = branch('wt3', { worktree: { ...cleanTree, prunable: false } });
+
+		assert.strictEqual(isBranchCleanupItemRiskier(missing, present), true);
+		assert.strictEqual(isBranchCleanupItemRiskier(missing, { ...missing }), false);
+		assert.strictEqual(isBranchCleanupItemRiskier(present, missing), false);
+	});
+
 	test('is true when an agent attaches, the branch moves, or more commits would be lost', () => {
 		assert.strictEqual(
 			isBranchCleanupItemRiskier(clean, branch('wt3', { worktree: { ...cleanTree, agentActive: true } })),
@@ -540,6 +549,16 @@ suite('buildBranchCleanupPlan', () => {
 			true,
 		);
 		assert.strictEqual(buildBranchCleanupPlan([], { deleteRemotes: false }).nothingLostWorktreeFolders, false);
+	});
+
+	test('does not flag a worktree folder that is already missing', () => {
+		const missing = branch('feature/missing', {
+			worktree: { path: '/worktrees/missing', hasWorkingChanges: false, agentActive: false, prunable: true },
+		});
+		const plan = buildBranchCleanupPlan([merged, missing], { deleteRemotes: false });
+
+		assert.deepStrictEqual(plan.nothingLost, [merged, missing]);
+		assert.strictEqual(plan.nothingLostWorktreeFolders, false);
 	});
 
 	test('does not flag worktree folders that are warned about or skipped', () => {

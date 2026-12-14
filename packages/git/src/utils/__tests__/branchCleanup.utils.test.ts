@@ -737,7 +737,9 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				path: '/orphan',
 				hasWorkingChanges: false,
 				agentActive: false,
+				prunable: true,
 			});
+			assert.strictEqual(scan.items[0].worktree?.prunable, true);
 			assert.deepStrictEqual(scan.summary, { safe: 2, review: 0 });
 		});
 
@@ -1129,6 +1131,21 @@ suite('Branch Cleanup Utils Test Suite', () => {
 				),
 				{ action: 'delete', removeWorktree: true, forceWorktree: false },
 				'a worktree whose folder is gone needs no force',
+			);
+		});
+
+		test('skips a worktree whose folder was missing at the scan but is back now', () => {
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree({ prunable: true }), freshWorktree({ prunable: false })),
+				{ action: 'skip', reason: 'worktreeFolderPresent' },
+			);
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree({ prunable: true }), freshWorktree({ prunable: true })),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
+			);
+			assert.deepStrictEqual(
+				decideBranchCleanupDelete(scannedWithWorktree({ prunable: false }), freshWorktree({ prunable: true })),
+				{ action: 'delete', removeWorktree: true, forceWorktree: false },
 			);
 		});
 

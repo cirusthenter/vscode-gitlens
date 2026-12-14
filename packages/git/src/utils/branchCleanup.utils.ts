@@ -70,7 +70,7 @@ export type BranchCleanupScanItem = {
 	ownCommits?: number;
 	lastCommitDate?: number;
 	upstream?: { name: string; state: 'tracking' | 'gone'; sha?: string };
-	worktree?: { path: string; hasWorkingChanges: boolean | undefined; agentActive: boolean };
+	worktree?: { path: string; hasWorkingChanges: boolean | undefined; agentActive: boolean; prunable?: boolean };
 };
 
 export type BranchCleanupScan = {
@@ -372,6 +372,7 @@ export function createBranchCleanupScan(
 							path: worktree.path,
 							hasWorkingChanges: worktree.hasWorkingChanges,
 							agentActive: worktree.agentActive,
+							prunable: worktree.prunable,
 						}
 					: undefined,
 		});
@@ -393,6 +394,7 @@ export function createBranchCleanupScan(
 				path: worktree.path,
 				hasWorkingChanges: worktree.hasWorkingChanges,
 				agentActive: worktree.agentActive,
+				prunable: worktree.prunable,
 			},
 		});
 	}
@@ -408,7 +410,9 @@ export function getBranchCleanupItemSignature(item: BranchCleanupScanItem): stri
 		item.kind,
 		[...item.reasons].sort(),
 		item.ownCommits ?? null,
-		item.worktree != null ? [item.worktree.hasWorkingChanges ?? null, item.worktree.agentActive] : null,
+		item.worktree != null
+			? [item.worktree.hasWorkingChanges ?? null, item.worktree.agentActive, item.worktree.prunable ?? false]
+			: null,
 		item.upstream != null ? [item.upstream.state, item.upstream.sha ?? null] : null,
 	]);
 }
@@ -598,6 +602,7 @@ export function decideBranchCleanupDelete(
 	if (worktree.opened) return { action: 'skip', reason: 'worktreeOpened' };
 	if (worktree.isDefault) return { action: 'skip', reason: 'worktreeDefault' };
 	if (worktree.locked) return { action: 'skip', reason: 'worktreeLocked' };
+	if (scannedWorktree.prunable && !worktree.prunable) return { action: 'skip', reason: 'worktreeFolderPresent' };
 	if (worktree.agentActive && !scannedWorktree.agentActive) return { action: 'skip', reason: 'agentAttached' };
 
 	const changesConfirmed = scannedWorktree.hasWorkingChanges !== false;
