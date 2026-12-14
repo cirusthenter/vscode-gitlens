@@ -9,7 +9,7 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { focusOutlineButton } from '@gitlens/components/components/styles/lit/a11y.css.js';
 import { RovingTabindexController } from '@gitlens/components/controllers/rovingTabindex.js';
-import { formatPlural } from '@gitlens/utils/plural.js';
+import type { BranchCleanupSummary } from '@gitlens/git/utils/branchCleanup.utils.js';
 import type { OnboardingKeys } from '../../../../../constants.onboarding.js';
 import type { GraphDisplayMode, GraphSidebarPanel } from '../../../../plus/graph/protocol.js';
 import { filterAgentSessionsForFamily } from '../../../shared/agentUtils.js';
@@ -17,6 +17,8 @@ import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
 import { getEffectiveDisplayMode, isRepositoryHealthAvailable } from '../utils/displayMode.utils.js';
 import { getSelectedRepoPath } from '../utils/repository.utils.js';
+import type { HealthToggleStatKind } from './displayModeTooltip.utils.js';
+import { getHealthToggleAriaLabel, getHealthToggleStats } from './displayModeTooltip.utils.js';
 import { sidebarActionsContext } from './sidebarContext.js';
 import type { SidebarRailEntry } from './sidebarPanels.js';
 import { visibleSidebarRailEntries } from './sidebarPanels.js';
@@ -63,6 +65,12 @@ interface DisplayModeToggle {
 	/** When set, the toggle carries a "new" dot until the user first interacts with it. */
 	onboardingKey?: OnboardingKeys;
 }
+
+const healthToggleStatIcons: Record<HealthToggleStatKind, string> = {
+	suggested: 'heart',
+	safe: 'git-branch',
+	review: 'warning',
+};
 
 const displayModeToggleByMode: Record<Exclude<GraphDisplayMode, 'graph'>, DisplayModeToggle> = {
 	kanban: {
@@ -287,8 +295,6 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 			border-radius: var(--gl-radius-circle);
 		}
 
-		/* Rich tooltip content for the evidence-dot path — the plain tooltip strings need no styling
-   of their own, only the appended "suggested" hint line. */
 		.toggle-tooltip__hint {
 			display: flex;
 			gap: var(--gl-space-4);
@@ -559,24 +565,21 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 		const banner = toggle.mode === 'health' ? this._state.gitHealthBanner : undefined;
 		const suggestedCount = banner?.suggestedCount ?? 0;
 		const showHint = this._state.config?.gitHealthAvailable === true && suggestedCount > 0;
-		const safeCount = toggle.mode === 'health' ? this.getCleanupSafeCount() : 0;
+		const cleanup = toggle.mode === 'health' ? this.getCleanupCounts() : undefined;
+		const safeCount = cleanup?.safe ?? 0;
 		const showEvidenceDot = safeCount === 0 && showHint && banner?.indicator === true;
 
-		if (!showHint && safeCount === 0) {
+		const stats = getHealthToggleStats({
+			suggested: showHint ? suggestedCount : 0,
+			safe: safeCount,
+			review: cleanup?.review ?? 0,
+		});
+
+		if (!stats.length) {
 			return html`<gl-new-indicator class="display-mode-toggle" key=${ifDefined(toggle.onboardingKey)}>
 				${this.renderDisplayModeButton(toggle, isActive, tooltip, tooltip, undefined, false)}
 			</gl-new-indicator>`;
 		}
-
-		const ariaLabel =
-			safeCount > 0
-				? formatPlural(
-						l10n.t(
-							'{count, plural, one{{label} — {count} branch or worktree safe to delete} other{{label} — {count} branches or worktrees safe to delete}}',
-						),
-						{ count: safeCount, label: tooltip },
-					)
-				: tooltip;
 
 		return html`<gl-new-indicator
 			class="display-mode-toggle"
@@ -586,51 +589,31 @@ export class GlGraphSideBar extends SignalWatcher(LitElement) {
 				${this.renderDisplayModeButton(
 					toggle,
 					isActive,
-					ariaLabel,
+					getHealthToggleAriaLabel(tooltip, stats),
 					undefined,
 					safeCount > 0 ? safeCount : undefined,
 					showEvidenceDot,
 				)}
 				<div slot="content" class="toggle-tooltip">
 					${tooltip}
-					${
-						showHint
-							? html`<span class="toggle-tooltip__hint">
-									<code-icon icon="heart"></code-icon>
-									${formatPlural(
-										l10n.t(
-											'{0, plural, one{{0} optimization suggested} other{{0} optimizations suggested}}',
-										),
-										[suggestedCount],
-									)}
-								</span>`
-							: nothing
-					}
-					${
-						safeCount > 0
-							? html`<span class="toggle-tooltip__hint">
-									<code-icon icon="git-branch"></code-icon>
-									${formatPlural(
-										l10n.t(
-											'{count, plural, one{{count} branch or worktree safe to delete} other{{count} branches or worktrees safe to delete}}',
-										),
-										{ count: safeCount },
-									)}
-								</span>`
-							: nothing
-					}
+					${stats.map(
+						stat => html`<span class="toggle-tooltip__hint">
+							<code-icon icon=${healthToggleStatIcons[stat.kind]}></code-icon>
+							${stat.text}
+						</span>`,
+					)}
 				</div>
 			</gl-tooltip>
 		</gl-new-indicator>`;
 	}
 
-	private getCleanupSafeCount(): number {
-		if (this._state.config?.branchCleanupAvailable !== true) return 0;
+	private getCleanupCounts(): BranchCleanupSummary | undefined {
+		if (this._state.config?.branchCleanupAvailable !== true) return undefined;
 
 		const cleanup = this._state.branchCleanupSummary;
-		if (cleanup == null || cleanup.repoPath !== getSelectedRepoPath(this._state)) return 0;
+		if (cleanup == null || cleanup.repoPath !== getSelectedRepoPath(this._state)) return undefined;
 
-		return cleanup.summary?.safe ?? 0;
+		return cleanup.summary;
 	}
 
 	// KEEP: no `visibleTooltip` when the caller wraps this in a `<gl-tooltip>`, or gl-button renders a second one
