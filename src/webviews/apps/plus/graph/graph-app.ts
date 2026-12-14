@@ -79,6 +79,7 @@ import { subscribeAll } from '../../shared/events/subscriptions.js';
 import { emitTelemetrySentEvent } from '../../shared/telemetry.js';
 import { isPullRequestQueued } from '../shared/mergeQueue.utils.js';
 import { AccountLaunchpadController } from './accountLaunchpadController.js';
+import { BranchCleanupSummaryController } from './branchCleanupSummaryController.js';
 import { graphCoachMarks } from './components/coachMarks.js';
 import type { CapturedComparison } from './components/detailsState.js';
 import { shouldRestoreCapturedComparison } from './components/detailsState.js';
@@ -133,7 +134,7 @@ import type { SidebarActions } from './sidebar/sidebarState.js';
 import { SidebarOverlayController } from './sidebarOverlayController.js';
 import type { SelectionBranch } from './utils/branchSelection.utils.js';
 import { getOverviewBranchSelectionSha } from './utils/branchSelection.utils.js';
-import { getEffectiveDisplayMode } from './utils/displayMode.utils.js';
+import { getEffectiveDisplayMode, isRepositoryHealthAvailable } from './utils/displayMode.utils.js';
 import { resolveMinimapShown } from './utils/minimap.utils.js';
 import { applyWorktreeGestureOutcome, isHomeWorktree, resolveWorktreeGesture } from './utils/rebind.utils.js';
 import { getSelectedRepoPath } from './utils/repository.utils.js';
@@ -500,7 +501,10 @@ export class GraphApp extends SignalWatcher(LitElement) {
 	private _altModeSelectedCommit?: GraphSelectedCommit;
 
 	private get displayMode(): GraphDisplayMode {
-		return getEffectiveDisplayMode(this.graphState.displayMode, this.graphState.config?.gitHealthAvailable);
+		return getEffectiveDisplayMode(
+			this.graphState.displayMode,
+			isRepositoryHealthAvailable(this.graphState.config),
+		);
 	}
 
 	/** Everything the graph-level gate needs apart from the walkthrough banner. */
@@ -769,6 +773,11 @@ export class GraphApp extends SignalWatcher(LitElement) {
 		services: () => this.services,
 	});
 
+	private readonly branchCleanupSummary = new BranchCleanupSummaryController(this, {
+		graphState: () => this.graphState,
+		services: () => this.services,
+	});
+
 	@consume({ context: sidebarActionsContext, subscribe: true })
 	private _sidebarActions?: SidebarActions;
 
@@ -913,7 +922,7 @@ export class GraphApp extends SignalWatcher(LitElement) {
 			activateSidebarPanel: panel => this.activateSidebarPanel(panel),
 			sidebarEnabled: () => this.graphState.config?.sidebar ?? false,
 			toggleDisplayMode: mode => this.toggleDisplayMode(mode),
-			gitHealthAvailable: () => this.graphState.config?.gitHealthAvailable === true,
+			healthAvailable: () => isRepositoryHealthAvailable(this.graphState.config),
 			toggleMinimap: () => this.handleToggleMinimap(),
 			toggleSidebar: () => this.handleToggleSidebar(),
 			toggleDetails: e => this.handleToggleDetails(e),

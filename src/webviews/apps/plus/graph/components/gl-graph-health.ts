@@ -4,19 +4,23 @@ import * as l10n from '@vscode/l10n';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { scrollableBase } from '@gitlens/components/components/styles/lit/base.css.js';
+import { isRtl } from '@gitlens/utils/dom.js';
 import { formatPlural } from '@gitlens/utils/plural.js';
 import type { GraphHealthTab } from '../../../../plus/graph/protocol.js';
-import { graphHealthTabs } from '../../../../plus/graph/protocol.js';
 import { emitTelemetrySentEvent } from '../../../shared/telemetry.js';
 import { graphStateContext } from '../context.js';
+import { getAvailableHealthTabs } from '../utils/displayMode.utils.js';
+import { getSelectedRepo, getSelectedRepoPath } from '../utils/repository.utils.js';
 import type { GitHealthSummary } from './gl-graph-git-health.js';
 import '../../../shared/components/button.js';
 import '@gitlens/components/components/codeIcon.js';
+import './gl-graph-branch-cleanup.js';
 import './gl-graph-coachmark.js';
 import './gl-graph-git-health.js';
 
 const healthTabLabels: Record<GraphHealthTab, string> = {
 	overview: l10n.t('Overview'),
+	branches: l10n.t('Branches & Worktrees'),
 	optimizations: l10n.t('Optimizations'),
 };
 
@@ -45,7 +49,8 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 			align-items: center;
 			min-width: 0;
 			min-height: 3.2rem;
-			padding: var(--gl-space-4) var(--gl-space-6) var(--gl-space-4) var(--gl-space-12);
+			padding-block: var(--gl-space-4);
+			padding-inline: var(--gl-space-12) var(--gl-space-6);
 			border-bottom: var(--gl-border-width) solid var(--gl-color-divider-base);
 		}
 
@@ -66,6 +71,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 
 		.tabs {
 			display: flex;
+			flex-wrap: wrap;
 			gap: var(--gl-space-2);
 			align-items: center;
 			min-width: 0;
@@ -119,7 +125,8 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 			display: none;
 		}
 
-		.panel > gl-graph-git-health {
+		.panel > gl-graph-git-health,
+		.panel > gl-graph-branch-cleanup {
 			flex: 1 1 auto;
 			min-height: 0;
 		}
@@ -189,8 +196,13 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 	@state()
 	private _summary: GitHealthSummary | undefined;
 
+	private get tabs(): GraphHealthTab[] {
+		return getAvailableHealthTabs(this.graphState.config);
+	}
+
 	private get tab(): GraphHealthTab {
-		return this.graphState.healthTab ?? 'overview';
+		const tab = this.graphState.healthTab ?? 'overview';
+		return this.tabs.includes(tab) ? tab : 'overview';
 	}
 
 	protected override firstUpdated(): void {
@@ -221,27 +233,28 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 	}
 
 	private readonly onTabKeydown = (e: KeyboardEvent): void => {
-		const index = graphHealthTabs.indexOf(this.tab);
+		const tabs = this.tabs;
+		const index = tabs.indexOf(this.tab);
 		let next: number;
 		switch (e.key) {
 			case 'ArrowRight':
-				next = (index + 1) % graphHealthTabs.length;
+			case 'ArrowLeft': {
+				const step = (e.key === 'ArrowRight' ? 1 : -1) * (isRtl(this) ? -1 : 1);
+				next = (index + step + tabs.length) % tabs.length;
 				break;
-			case 'ArrowLeft':
-				next = (index - 1 + graphHealthTabs.length) % graphHealthTabs.length;
-				break;
+			}
 			case 'Home':
 				next = 0;
 				break;
 			case 'End':
-				next = graphHealthTabs.length - 1;
+				next = tabs.length - 1;
 				break;
 			default:
 				return;
 		}
 
 		e.preventDefault();
-		this.selectTab(graphHealthTabs[next], true);
+		this.selectTab(tabs[next], true);
 	};
 
 	private readonly onClose = (): void => {
@@ -262,7 +275,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 		return this.renderRoot.querySelector<HTMLElement>('.tabs') ?? undefined;
 	};
 
-	private renderOptimizationsVerdict() {
+	private renderOptimizationsVerdict(setupShown: boolean) {
 		const summary = this._summary;
 		if (summary == null || (!summary.checked && summary.loading)) {
 			return html`<code-icon icon="loading" modifier="spin"></code-icon>${l10n.t('Checking repository health…')}`;
@@ -282,13 +295,54 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 		}
 
 		if (summary.incomplete) {
-			return html`<code-icon icon="warning"></code-icon>${l10n.t('This repository looks in good shape')}`;
+			return html`<code-icon icon="warning"></code-icon>${
+					setupShown
+						? l10n.t('Git performance looks in good shape')
+						: l10n.t('This repository looks in good shape')
+				}`;
 		}
 
-		return html`<code-icon icon="check"></code-icon>${l10n.t('This repository is in good shape')}`;
+		return html`<code-icon icon="check"></code-icon>${
+				setupShown ? l10n.t('Git performance is in good shape') : l10n.t('This repository is in good shape')
+			}`;
 	}
 
-	private renderOverview() {
+	private renderCleanupVerdict() {
+		const cleanup = this.graphState.branchCleanupSummary;
+		const state = cleanup?.repoPath === getSelectedRepoPath(this.graphState) ? cleanup : undefined;
+		if (state == null || (state.status === 'loading' && state.summary == null)) {
+			return html`<code-icon icon="loading" modifier="spin"></code-icon
+				>${l10n.t('Checking branches and worktrees…')}`;
+		}
+
+		const summary = state.summary;
+		if (state.status === 'error' || summary == null) {
+			return html`<code-icon icon="warning"></code-icon>${l10n.t("Branches and worktrees couldn't be checked")}`;
+		}
+
+		if (summary.safe === 0 && summary.review === 0) {
+			return html`<code-icon icon="check"></code-icon>${l10n.t('Nothing to clean up')}`;
+		}
+
+		return html`<code-icon icon="git-branch"></code-icon>${formatPlural(
+				l10n.t(
+					'{safe, plural, one{{safe} safe to delete} other{{safe} safe to delete}}, {review, plural, one{{review} needs review} other{{review} need review}}',
+				),
+				{ safe: summary.safe, review: summary.review },
+			)}`;
+	}
+
+	private getCleanupTone(): 'attn' | 'ok' | undefined {
+		const cleanup = this.graphState.branchCleanupSummary;
+		if (cleanup == null || cleanup.repoPath !== getSelectedRepoPath(this.graphState)) return undefined;
+
+		const summary = cleanup.status === 'loaded' ? cleanup.summary : undefined;
+		if (summary == null) return undefined;
+
+		return summary.safe > 0 || summary.review > 0 ? 'attn' : 'ok';
+	}
+
+	private renderOverview(tabs: readonly GraphHealthTab[]) {
 		const summary = this._summary;
 		const tone =
 			summary?.checked !== true
@@ -298,24 +352,52 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 					: summary.incomplete
 						? 'incomplete'
 						: 'ok';
+		const cleanupTone = this.getCleanupTone();
+		const setupShown = Boolean(getSelectedRepo(this.graphState)?.unrecognizedRemotes?.length);
 
 		return html`<div class="cards scrollable">
-			<section class="card" aria-labelledby="health-card-optimizations">
-				<h3 id="health-card-optimizations" class="card__title">${l10n.t('Optimizations')}</h3>
-				<p class="card__verdict" data-tone=${tone ?? nothing} aria-live="polite">
-					${this.renderOptimizationsVerdict()}
-				</p>
-				<gl-button appearance="secondary" @click=${() => this.selectTab('optimizations', true)}
-					>${l10n.t('View Optimizations')}</gl-button
-				>
-			</section>
+			${
+				tabs.includes('branches')
+					? html`<section class="card" aria-labelledby="health-card-branches">
+							<h3 id="health-card-branches" class="card__title">${l10n.t('Branches & Worktrees')}</h3>
+							<p class="card__verdict" data-tone=${cleanupTone ?? nothing} aria-live="polite">
+								${this.renderCleanupVerdict()}
+							</p>
+							<gl-button @click=${() => this.selectTab('branches', true)}>${l10n.t('Review…')}</gl-button>
+						</section>`
+					: nothing
+			}
+			${
+				tabs.includes('optimizations')
+					? html`<section class="card" aria-labelledby="health-card-optimizations">
+							<h3 id="health-card-optimizations" class="card__title">${l10n.t('Optimizations')}</h3>
+							<p class="card__verdict" data-tone=${tone ?? nothing} aria-live="polite">
+								${this.renderOptimizationsVerdict(setupShown)}
+							</p>
+							${
+								setupShown
+									? html`<p class="card__verdict" data-tone="attn">
+											<code-icon icon="warning"></code-icon>${l10n.t(
+												'Commit and file links, avatars, and pull requests are off until a remote is set up.',
+											)}
+										</p>`
+									: nothing
+							}
+							<gl-button appearance="secondary" @click=${() => this.selectTab('optimizations', true)}
+								>${l10n.t('View Optimizations')}</gl-button
+							>
+						</section>`
+					: nothing
+			}
 		</div>`;
 	}
 
-	private renderPanel(tab: GraphHealthTab) {
+	private renderPanel(tab: GraphHealthTab, tabs: readonly GraphHealthTab[], active: GraphHealthTab) {
 		switch (tab) {
 			case 'overview':
-				return this.renderOverview();
+				return this.renderOverview(tabs);
+			case 'branches':
+				return tab === active ? html`<gl-graph-branch-cleanup></gl-graph-branch-cleanup>` : nothing;
 			case 'optimizations':
 				return html`<gl-graph-git-health
 					@gl-graph-git-health-summary-change=${this.onSummaryChange}
@@ -324,6 +406,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 	}
 
 	override render(): unknown {
+		const tabs = this.tabs;
 		const active = this.tab;
 
 		return html`
@@ -331,7 +414,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 				<h2 class="header__title">${l10n.t('Repository Health')}</h2>
 				<gl-graph-coachmark
 					mark="gitHealth"
-					placement="right"
+					placement="inline-end"
 					.anchor=${this.queryCoachmarkAnchor}
 					?auto-show=${this.graphReady}
 				></gl-graph-coachmark>
@@ -341,7 +424,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 					aria-label=${l10n.t('Repository Health')}
 					@keydown=${this.onTabKeydown}
 				>
-					${graphHealthTabs.map(
+					${tabs.map(
 						tab =>
 							html`<button
 								type="button"
@@ -367,7 +450,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 					<code-icon icon="close"></code-icon>
 				</gl-button>
 			</div>
-			${graphHealthTabs.map(
+			${tabs.map(
 				tab =>
 					html`<div
 						class="panel"
@@ -376,7 +459,7 @@ export class GlGraphHealth extends SignalWatcher(LitElement) {
 						aria-labelledby="health-tab-${tab}"
 						?hidden=${tab !== active}
 					>
-						${this.renderPanel(tab)}
+						${this.renderPanel(tab, tabs, active)}
 					</div>`,
 			)}
 		`;
