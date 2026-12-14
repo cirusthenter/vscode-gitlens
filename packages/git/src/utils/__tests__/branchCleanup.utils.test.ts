@@ -1137,7 +1137,7 @@ suite('Branch Cleanup Utils Test Suite', () => {
 		test('skips a worktree whose folder was missing at the scan but is back now', () => {
 			assert.deepStrictEqual(
 				decideBranchCleanupDelete(scannedWithWorktree({ prunable: true }), freshWorktree({ prunable: false })),
-				{ action: 'skip', reason: 'worktreeFolderPresent' },
+				{ action: 'skip', reason: 'changed' },
 			);
 			assert.deepStrictEqual(
 				decideBranchCleanupDelete(scannedWithWorktree({ prunable: true }), freshWorktree({ prunable: true })),

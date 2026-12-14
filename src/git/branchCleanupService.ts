@@ -546,7 +546,7 @@ export class BranchCleanupService implements Disposable {
 		const svc = this.container.git.getRepositoryService(repo.path);
 		const [branchesResult, worktrees, remotes, defaultBranch] = await Promise.all([
 			svc.branches.getBranches(undefined, signal),
-			svc.worktrees?.getWorktrees(undefined, signal) ?? Promise.resolve([]),
+			svc.worktrees?.getWorktrees(deep ? { force: true } : undefined, signal) ?? Promise.resolve([]),
 			svc.remotes.getRemotes(undefined, signal),
 			svc.branches.getDefaultBranchName(undefined, { local: true }, signal),
 		]);

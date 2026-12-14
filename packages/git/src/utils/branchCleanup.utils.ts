@@ -602,7 +602,7 @@ export function decideBranchCleanupDelete(
 	if (worktree.opened) return { action: 'skip', reason: 'worktreeOpened' };
 	if (worktree.isDefault) return { action: 'skip', reason: 'worktreeDefault' };
 	if (worktree.locked) return { action: 'skip', reason: 'worktreeLocked' };
-	if (scannedWorktree.prunable && !worktree.prunable) return { action: 'skip', reason: 'worktreeFolderPresent' };
+	if (scannedWorktree.prunable && !worktree.prunable) return { action: 'skip', reason: 'changed' };
 	if (worktree.agentActive && !scannedWorktree.agentActive) return { action: 'skip', reason: 'agentAttached' };
 
 	const changesConfirmed = scannedWorktree.hasWorkingChanges !== false;
