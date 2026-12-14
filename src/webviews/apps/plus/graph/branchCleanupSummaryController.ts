@@ -15,7 +15,7 @@ export class BranchCleanupSummaryController implements ReactiveController {
 	private _abort: AbortController | undefined;
 	private _repoPath: string | undefined;
 	private _services: Remote<GraphServices> | undefined;
-	private _unsubscribe: Unsubscribe | undefined;
+	private _unsubscribes: Unsubscribe[] = [];
 
 	private readonly deps: BranchCleanupSummaryHostDeps;
 
@@ -50,9 +50,11 @@ export class BranchCleanupSummaryController implements ReactiveController {
 	}
 
 	private releaseSubscription(): void {
-		const unsubscribe = this._unsubscribe;
-		this._unsubscribe = undefined;
-		void Promise.resolve(unsubscribe).then(fn => fn?.());
+		const unsubscribes = this._unsubscribes;
+		this._unsubscribes = [];
+		for (const unsubscribe of unsubscribes) {
+			void Promise.resolve(unsubscribe).then(fn => fn?.());
+		}
 	}
 
 	private async subscribe(services: Remote<GraphServices>): Promise<void> {
@@ -62,11 +64,19 @@ export class BranchCleanupSummaryController implements ReactiveController {
 		if (services !== this._services) return;
 
 		this.releaseSubscription();
-		this._unsubscribe = cleanup.onChanged(e => {
-			if (e.repoPath === this._repoPath && this._services != null) {
-				void this.refresh(this._services, e.repoPath);
+		const refreshIfCurrent = (repoPath: string): void => {
+			if (repoPath === this._repoPath && this._services != null) {
+				void this.refresh(this._services, repoPath);
 			}
-		});
+		};
+		this._unsubscribes = [
+			cleanup.onChanged(e => refreshIfCurrent(e.repoPath)),
+			cleanup.onDeleteProgress(e => {
+				if (e.completedAt != null) {
+					refreshIfCurrent(e.repoPath);
+				}
+			}),
+		];
 	}
 
 	private async refresh(services: Remote<GraphServices>, repoPath: string | undefined): Promise<void> {

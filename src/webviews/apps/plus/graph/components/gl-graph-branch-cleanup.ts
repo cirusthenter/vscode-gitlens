@@ -1,6 +1,7 @@
 import { SignalWatcher } from '@lit-labs/signals';
 import { consume } from '@lit/context';
 import * as l10n from '@vscode/l10n';
+import type { TemplateResult } from 'lit';
 import { css, html, LitElement, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { srOnly } from '@gitlens/components/components/styles/lit/a11y.css.js';
@@ -62,6 +63,13 @@ function renderRefName(name: string, keepTail?: boolean) {
 	return html`${segments.map(segment => html`${segment}/<wbr />`)}${keepTail ? html`<span class="nowrap">${last}</span>` : last}`;
 }
 
+const isolatePlaceholder = '\uE000';
+
+function renderIsolated(format: (value: string) => string, value: unknown, dir: 'auto' | 'ltr' = 'auto') {
+	const parts = format(isolatePlaceholder).split(isolatePlaceholder);
+	return html`${parts.map((part, i) => (i === 0 ? part : html`<bdi dir=${dir}>${value}</bdi>${part}`))}`;
+}
+
 let dismissedDeleteRun: { repoPath: string; startedAt: number } | undefined;
 let activeDelete: { repoPath: string; controller: AbortController; owner: GlGraphBranchCleanup } | undefined;
 
@@ -69,7 +77,10 @@ function isDismissedDeleteRun(result: BranchCleanupDeleteResult): boolean {
 	return dismissedDeleteRun?.repoPath === result.repoPath && dismissedDeleteRun.startedAt === result.startedAt;
 }
 
-export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedInto: string | undefined): string {
+export function getBranchCleanupReasonLabel(
+	reason: BranchCleanupReason,
+	mergedInto: string | undefined,
+): TemplateResult | string {
 	switch (reason) {
 		case 'current':
 			return l10n.t('Currently checked out');
@@ -95,14 +106,18 @@ export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedI
 			return l10n.t('Upstream is gone, but it has unmerged commits');
 		case 'possiblySquashMerged':
 			return mergedInto != null
-				? l10n.t('Possibly squash merged into {0}', mergedInto)
+				? renderIsolated(v => l10n.t('Possibly squash merged into {0}', v), mergedInto)
 				: l10n.t('Possibly squash merged');
 		case 'stale':
 			return l10n.t('No recent commits');
 		case 'merged':
-			return mergedInto != null ? l10n.t('Merged into {0}', mergedInto) : l10n.t('Merged');
+			return mergedInto != null
+				? renderIsolated(v => l10n.t('Merged into {0}', v), mergedInto)
+				: l10n.t('Merged');
 		case 'rebaseMerged':
-			return mergedInto != null ? l10n.t('Rebase merged into {0}', mergedInto) : l10n.t('Rebase merged');
+			return mergedInto != null
+				? renderIsolated(v => l10n.t('Rebase merged into {0}', v), mergedInto)
+				: l10n.t('Rebase merged');
 		case 'upstreamGoneNoOwnCommits':
 			return l10n.t('Upstream is gone and it has no commits of its own');
 		case 'worktreePrunable':
@@ -110,7 +125,7 @@ export function getBranchCleanupReasonLabel(reason: BranchCleanupReason, mergedI
 	}
 }
 
-export function getBranchCleanupDeleteReasonLabel(reason: BranchCleanupDeleteReason): string {
+export function getBranchCleanupDeleteReasonLabel(reason: BranchCleanupDeleteReason): TemplateResult | string {
 	switch (reason) {
 		case 'notScanned':
 			return l10n.t('Not part of the latest check');
@@ -135,9 +150,10 @@ export function getBranchCleanupDeleteReasonLabel(reason: BranchCleanupDeleteRea
 		case 'worktreeLocked':
 			return l10n.t('Its worktree is locked — unlock it, then try again');
 		case 'worktreeFolderPresent':
-			return l10n.t(
-				"A folder at its worktree's path isn't a valid worktree — run {0} to remove the record",
+			return renderIsolated(
+				v => l10n.t("A folder at its worktree's path isn't a valid worktree — run {0} to remove the record", v),
 				'git worktree prune',
+				'ltr',
 			);
 		case 'agentAttached':
 			return l10n.t('An agent is now active in its worktree');
@@ -450,6 +466,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			display: flex;
 			flex: 1 1 auto;
 			flex-direction: column;
+			align-items: flex-start;
 			min-width: 0;
 			overflow-wrap: anywhere;
 		}
@@ -1061,7 +1078,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 		return upstream.state === 'tracking'
 			? html`<span dir="auto">${renderRefName(upstream.name)}</span>`
-			: html`<span class="muted">${renderRefName(l10n.t('{0} (gone)', upstream.name), true)}</span>`;
+			: html`<span class="muted"
+					>${renderIsolated(v => l10n.t('{0} (gone)', v), renderRefName(upstream.name, true))}</span
+				>`;
 	}
 
 	private renderItem(item: BranchCleanupScanItem) {
@@ -1074,7 +1093,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					.value=${key}
 					.checked=${this._selected.has(key)}
 					@gl-change-value=${this.onItemSelectedChange}
-					><span class="sr-only">${l10n.t('Select {0}', item.name)}</span></gl-checkbox
+					><span class="sr-only"
+						>${renderIsolated(v => l10n.t('Select {0}', v), item.name)}</span
+					></gl-checkbox
 				>
 			</td>
 			<th scope="row" class="row-header">
@@ -1202,7 +1223,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		`;
 	}
 
-	private renderPlanItem(item: BranchCleanupScanItem, detail: string | undefined) {
+	private renderPlanItem(item: BranchCleanupScanItem, detail: TemplateResult | string | undefined) {
 		return html`<li class="plan-item">
 			<code-icon icon=${item.type === 'worktree' ? 'gl-worktree' : 'git-branch'}></code-icon>
 			<span class="plan-item__text">
@@ -1215,8 +1236,12 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 								dir=${hasBranchCleanupWorktreeFolder(item) ? nothing : 'auto'}
 								>${
 									hasBranchCleanupWorktreeFolder(item)
-										? l10n.t(
-												'Its worktree folder is deleted too, including any ignored files: {0}',
+										? renderIsolated(
+												v =>
+													l10n.t(
+														'Its worktree folder is deleted too, including any ignored files: {0}',
+														v,
+													),
 												item.worktree.path,
 											)
 										: item.worktree.path
@@ -1343,7 +1368,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 									<code-icon icon="cloud"></code-icon>
 									<span class="plan-item__text">
 										<span dir="auto">${item.upstream?.name}</span>
-										<span class="plan-item__detail">${l10n.t('Upstream of {0}', item.name)}</span>
+										<span class="plan-item__detail"
+											>${renderIsolated(v => l10n.t('Upstream of {0}', v), item.name)}</span
+										>
 									</span>
 									${this.renderRemoveButton(item)}
 								</li>`,
@@ -1395,7 +1422,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		}
 	}
 
-	private renderDeleteItem(item: BranchCleanupDeleteItem, details: readonly (string | undefined)[]) {
+	private renderDeleteItem(item: BranchCleanupDeleteItem, details: readonly (TemplateResult | string | undefined)[]) {
 		return html`<li class="plan-item">
 			${this.renderDeleteStatusIcon(item)}
 			<span class="plan-item__text">
@@ -1408,7 +1435,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 		</li>`;
 	}
 
-	private getDeleteItemDetails(item: BranchCleanupDeleteItem): (string | undefined)[] {
+	private getDeleteItemDetails(item: BranchCleanupDeleteItem): (TemplateResult | string | undefined)[] {
 		const reason =
 			item.reason != null
 				? item.status === 'failed'
@@ -1416,12 +1443,16 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 					: getBranchCleanupDeleteReasonLabel(item.reason)
 				: undefined;
 
-		let worktree: string | undefined;
+		let worktree: TemplateResult | undefined;
 		if (item.worktreeRemoved && item.type === 'branch') {
+			const path = item.worktreePath ?? '';
 			worktree =
 				item.status === 'deleted'
-					? l10n.t('Its worktree folder was removed too: {0}', item.worktreePath ?? '')
-					: l10n.t('Its worktree folder was removed, but the branch was kept: {0}', item.worktreePath ?? '');
+					? renderIsolated(v => l10n.t('Its worktree folder was removed too: {0}', v), path)
+					: renderIsolated(
+							v => l10n.t('Its worktree folder was removed, but the branch was kept: {0}', v),
+							path,
+						);
 		}
 		return [reason, worktree];
 	}
@@ -1476,7 +1507,7 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 			<span class="plan-item__text">
 				<span dir="auto">${remote.name}</span>
 				<span class="plan-item__detail">${detail}</span>
-				<span class="plan-item__detail">${l10n.t('Upstream of {0}', item.name)}</span>
+				<span class="plan-item__detail">${renderIsolated(v => l10n.t('Upstream of {0}', v), item.name)}</span>
 			</span>
 		</li>`;
 	}
