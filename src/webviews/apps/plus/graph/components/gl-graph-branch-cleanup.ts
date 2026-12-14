@@ -323,7 +323,9 @@ export class GlGraphBranchCleanup extends SignalWatcher(LitElement) {
 
 		.select {
 			width: 1px;
-			padding-inline-end: 0;
+
+			/* KEEP: gl-checkbox nudges its control 1px physically right, so the cell needs 1px of end padding or an opaque sticky sibling header paints over that edge */
+			padding-inline-end: 1px;
 		}
 
 		.name {
