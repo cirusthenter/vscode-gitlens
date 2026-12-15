@@ -376,6 +376,9 @@ export class GraphStateProvider implements Disposable {
 	accessor pendingIntent: AppState['pendingIntent'];
 
 	@signalState()
+	accessor pendingReveal: AppState['pendingReveal'];
+
+	@signalState()
 	accessor wipDrafts: State['wipDrafts'];
 
 	@signalState()
